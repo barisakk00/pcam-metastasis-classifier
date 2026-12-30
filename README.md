@@ -88,7 +88,7 @@ Add `data/processed/`, `models/` and `reports/figures/` when needed.
 Data, weights and `.venv/` stay out of Git.
 No version is released. First planned milestone: `v0.1.0-beta.1`.
 Stable `v1.0.0` requires explicit user approval.
-Intended GitHub repository: `pcam-metastasis-classifier`. Development is local; nothing has been pushed.
+GitHub repository: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier) (private).
 
 ### License
 
@@ -192,7 +192,7 @@ Sonraki geliştirme aşaması eğitim verisini incelemek.
 Veriler, ağırlıklar ve `.venv/` Git dışında tutulur.
 Henüz sürüm yayımlanmadı. İlk hedef: `v0.1.0-beta.1`.
 Kararlı `v1.0.0` için açık kullanıcı onayı gerekir.
-Hedef GitHub repo adı: `pcam-metastasis-classifier`. Geliştirme yerel olarak sürüyor; GitHub'a push yapılmadı.
+GitHub reposu: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier) (private, yalnızca yetkili hesaplar erişebilir).
 
 ### Lisans
 
