@@ -1,10 +1,12 @@
 # Local PCam data
 
-`notebooks/pcam_metastasis_classifier.ipynb` keeps the data path, download call
-and verification summary. Detailed download, retry, checksum, extraction and
-verification functions live in `src/pcam_classifier/download.py`. All files were prepared and verified on 2026-12-11; the executed summary is saved in the notebook.
+`notebooks/download_check.ipynb` keeps the data path, download call
+and verification summary, plus a short training-image preview. Detailed download, retry, checksum, extraction and
+verification functions live in `src/pcam_classifier/download.py`. Completeness was rechecked on 2026-12-31 after restoring missing label files; the executed summary is saved in the notebook.
 
-Running the notebook prepares all nine official files for `train`, `valid` and
+Continue exploration in `notebooks/preprocess.ipynb`, which reads the prepared training files independently without repeating downloads or integrity checks. Candidate training and model/hyperparameter comparison continue in `notebooks/validation.ipynb` using the same dataset reader and the official train/validation split. Test files are not used for this selection.
+
+Running `download_check.ipynb` prepares all nine official files for `train`, `valid` and
 `test`. Labels and slide metadata come from [Zenodo record 2546921](https://zenodo.org/records/2546921).
 Image archives use the official Google Drive IDs also listed in the
 [PyTorch PCam loader](https://github.com/pytorch/vision/blob/main/torchvision/datasets/pcam.py).
@@ -89,7 +91,7 @@ References:
 [Veeling et al. (2018), Rotation Equivariant CNNs for Digital Pathology](https://arxiv.org/abs/1806.03962);
 [Ehteshami Bejnordi et al. (2017), original CAMELYON16 study](https://doi.org/10.1001/jama.2017.14585).
 
-## Verified local result — 2026-12-11
+## Verified local result — 2026-12-31
 
 | Split | Images | Negative | Positive | Source slides |
 | --- | ---: | ---: | ---: | ---: |
@@ -98,3 +100,5 @@ References:
 | test | 32,768 | 16,391 | 16,377 | 129 |
 
 All 327,680 image records were read. All nine publisher checksums passed; metadata row counts matched and source-slide intersections were empty. There are 15 complete files, including the six original gzip archives, totalling 17,107,444,071 bytes. No temporary chunk, partial-download or extraction files remain.
+
+All six gzip archives also passed CRC validation, and their complete decompressed contents matched the local HDF5 files using SHA-256.

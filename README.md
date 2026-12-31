@@ -6,7 +6,7 @@
 ### Purpose
 
 A learning project for classifying metastatic tissue in lymph node histopathology
-patches with PCam and, in later stages, Python/PyTorch.
+patches with PCam and Python/PyTorch.
 For education and research only; not suitable for clinical use or patient diagnosis.
 The prediction unit is an image patch, not a patient.
 
@@ -25,15 +25,15 @@ confirmed these counts and preserved the original splits without source-slide ov
 Keep files under `data/raw/train/`, `data/raw/validation/` and `data/raw/test/`, outside Git. Official filenames are preserved; the `valid` split uses the `validation/` folder. See [local data notes](data/README.md).
 All nine image, label and metadata files total about 8.05 GB to download;
 budget about 20 GB free for archives, extraction and working room.
-All files were downloaded, extracted and verified on 2026-12-11. The 15 local files occupy 17,107,444,071 bytes (about 17.11 GB), including retained archives.
+Completeness was rechecked on 2026-12-31. Missing label files were restored; all publisher checksums, gzip CRCs and extracted-content comparisons passed. The 15 local files occupy 17,107,444,071 bytes (about 17.11 GB), including retained archives.
 
-### Setup and notebook
+### Setup and notebooks
 
-The project uses Python 3.14.0 in a local `.venv`. The compact notebook calls
+The project uses Python 3.14.0 in a local `.venv`. The compact `download_check.ipynb` notebook calls
 download and verification helpers from `src/pcam_classifier/download.py`.
 The download cell handles all official splits in separate folders, reuses verified files and completed range-validated chunks. No model weights are downloaded.
 `requirements.txt` pins direct dependencies; it is not a complete transitive lock.
-GPU setup was previously verified on Windows with PyTorch `2.11.0+cu128`, CUDA 12.8 and an NVIDIA RTX 5060 Laptop GPU. The current notebook has four short code cells for dataset preparation and verification; all four were executed successfully.
+GPU setup was previously verified on Windows with PyTorch `2.11.0+cu128`, CUDA 12.8 and an NVIDIA RTX 5060 Laptop GPU. The download notebook has five short code cells for dataset preparation, verification and a training-image preview. The exploration notebook independently reads the prepared training data and shows class counts, a distribution chart and four sample images per class; the workflow now includes PyTorch data loading, and all seven code cells were executed successfully.
 The commands below reproduce the verified GPU setup. For other hardware,
 choose the appropriate build with the
 [official PyTorch installer](https://pytorch.org/get-started/locally/).
@@ -50,8 +50,16 @@ python -m venv .venv
 The first command is needed only if `.venv` does not exist. If `python` opens the
 Windows Store alias, use the full path to the installed interpreter.
 The notebook does not install packages automatically.
-Open `notebooks/pcam_metastasis_classifier.ipynb` with the project kernel.
+Run `notebooks/download_check.ipynb` with the project kernel to prepare or recheck the dataset.
+Continue in `notebooks/preprocess.ipynb`; it reads the local training files without downloading them or requiring variables from the other notebook.
+Run `notebooks/validation.ipynb` for model/hyperparameter selection. Candidates learn only from the official train split and are ranked by validation loss. The initial candidates are a CNN with channels 16/32/64 at learning rates 0.001 and 0.0003, plus a smaller CNN with channels 8/16/32 at learning rate 0.001. All use Adam, BCEWithLogitsLoss, batch size 64, seed 42 and the same initial one-epoch budget. Each starts from scratch; the historical baseline checkpoint is preserved separately.
+
+`epoch_budget` is the total target per candidate. Re-running skips completed candidates; increasing the budget adds only missing epochs. Each candidate keeps `config.json`, `best.pt`, `best_last.pt` and `best_history.json` under `models/weights/experiments/<name>/`. Changing model or hyperparameters requires a new experiment name. The ranked summary is `models/weights/experiments/comparison.json`. Checkpoints resume at completed epoch boundaries, including optimizer and random states. Use the current `num_workers=0` workflow; exact cross-hardware reproducibility is not guaranteed.
 Start Jupyter in the root or `notebooks/`.
+In `validation.ipynb`, imports come first, shared settings and the `experiments` list are in one cell, and `configs` is built immediately before `run_experiments`. Run cells from the top in the same kernel; after restarting the kernel, use Run All. The revised six-cell notebook was verified without adding epochs or changing checkpoint weights.
+The final cell of `validation.ipynb` reads each candidate's complete saved history, plots train and validation loss against epoch, and marks the lowest-validation-loss epoch. It also writes `reports/figures/validation_learning_curves.png`. To redraw the curves without training, run the imports/settings cells and then this final plotting cell.
+
+The settings cell displays `(device, epoch_budget)`. Each experiment reports its saved/target epoch counts and whether it will train additional epochs or reuse completed results. Changing the target requires re-running the settings cell; after helper-code changes, restart the kernel and run from the top.
 After changing `src/` files, restart the kernel and run the cells from the top.
 Run the import cell before the download cell.
 
@@ -72,23 +80,64 @@ intersections were empty. No temporary download or extraction files remain.
 Completed: all official downloads, publisher checksum verification, gzip extraction,
 full image readability, binary-label and metadata-count checks, and source-slide separation.
 Download, retry and detailed verification logic stays in `src/pcam_classifier/download.py`.
-The notebook contains only imports, a data path, the download call and the final summary.
-No model training, saved checkpoint or model-evaluation metrics exist.
-The next development stage is training-data exploration.
+`download_check.ipynb` preserves the download, verification summary and initial image preview. `preprocess.ipynb` continues exploration: 131,072 negative and 131,072 positive training labels, a class distribution chart and four examples per class selected with random seed 42. HDF5 images are read individually from the `x` array rather than loaded into memory together. Change the seed to view other examples. Validation and test are not used for exploration.
+A baseline CNN is implemented in `src/pcam_classifier/model.py`: three convolution/ReLU/pooling blocks and one logit per patch. `src/pcam_classifier/training.py` provides training, validation and best-validation-loss checkpoint saving. The historical baseline run used `BCEWithLogitsLoss`, Adam with learning rate 0.001, batch size 64, seed 42 and one initial full-data epoch. Test data is not loaded. The first full-data epoch completed on 2026-12-31 using the NVIDIA RTX 5060 Laptop GPU. The original six-cell training notebook executed successfully; total notebook execution took about 132 seconds. The checkpoint is `models/weights/baseline_cnn.pt`; loading its weights was verified.
+
+| Initial run, epoch 1 | Loss | Accuracy |
+| --- | ---: | ---: |
+| Train (262,144 images) | 0.405969 | 81.93% |
+| Validation (32,768 images) | 0.415234 | 81.88% |
+
+Training accuracy is averaged over augmented batches while weights change; validation uses the model at the end of the epoch. This is one preliminary epoch, not a final test evaluation or evidence of clinical suitability.
+`src/pcam_classifier/dataset.py` now provides `PCamDataset`: images are read on demand, converted from HWC to CHW and scaled to float32 in [0, 1]. Labels are float32. Only training uses random quarter-turns and horizontal flips. Training batches are shuffled with a seeded generator; validation batches keep their original order. Both loaders use batch size 64 and `num_workers=0` for the Windows notebook; keep this setting with the current cached HDF5 file handles.
+
+The executed training batch had shape `(64, 3, 96, 96)` and labels `(64,)`. Pixel conversion, legal augmentations, validation protection, batch order, final partial batches and seeded repeatability were checked locally. No new dependencies were needed.
+The checkpoint and experiment workflow passed eight regression tests: resumed training, best-model protection, interrupted saves, independent experiment files, equal budgets, budget extension and reusing completed trials. A short CUDA resumption check also passed. The historical weights-only baseline cannot restore its original optimizer; the new independent experiments save complete training states from their first epoch.
+
+Run the regression tests with `.\.venv\Scripts\python.exe -m unittest discover -s tests -v`.
+All candidates now share a five-epoch budget. The next step is reviewing the saved learning curves and assessing shortlisted candidates with additional validation metrics and repeated seeds. The choice remains provisional; test data stays reserved for final evaluation.
+
+### Initial validation comparison
+
+All three candidates were trained from scratch for one full epoch on 262,144 train images and evaluated on 32,768 validation images. Batch size 64 and seed 42 were shared. The initial seven-cell validation notebook executed successfully in about 354 seconds. Ranking uses validation loss.
+
+| Candidate | Channels | Learning rate | Validation loss | Validation accuracy |
+| --- | --- | ---: | ---: | ---: |
+| kanal16-hiz0_001 | 16/32/64 | 0.001 | 0.402880 | 82.44% |
+| kanal16-hiz0_0003 | 16/32/64 | 0.0003 | 0.433786 | 80.80% |
+| kanal8-hiz0_001 | 8/16/32 | 0.001 | 0.440958 | 80.02% |
+
+The provisional candidate is `kanal16-hiz0_001`; its weights are in `models/weights/experiments/kanal16-hiz0_001/best.pt`. One epoch does not establish convergence or a final model choice. Lower learning rates may need more epochs. Test data was not used. Re-running the completed experiment budget was verified to preserve checkpoint files and add no epochs.
+
+### Five-epoch validation comparison
+
+All three candidates continued from epoch 3 to epoch 5 with their existing optimizer and random states; seed 42, batch size 64, model widths and learning rates were unchanged. The original first three history records were preserved. The full seven-cell notebook, including its final learning-curve cell, executed successfully in about 772 seconds. No test data was used.
+
+| Candidate | Best epoch | Best validation loss | Accuracy at best epoch | Epoch 5 validation loss |
+| --- | ---: | ---: | ---: | ---: |
+| kanal16-hiz0_0003 | 3 | 0.355901 | 84.20% | 0.361294 |
+| kanal16-hiz0_001 | 2 | 0.377769 | 83.76% | 0.386645 |
+| kanal8-hiz0_001 | 3 | 0.380343 | 83.16% | 0.437573 |
+
+The extra epochs did not improve any candidate's best validation loss. The provisional choice remains `kanal16-hiz0_0003` at epoch 3. At epoch 5 its accuracy was 84.28%, but its loss of 0.361294 was worse than epoch 3, so the lower-loss checkpoint was retained. Training loss continued decreasing while validation loss fluctuated or rose; this suggests a generalization gap and does not justify a final model choice from accuracy alone. Review validation recall/F1/ROC-AUC and errors, and check repeatability before a final test evaluation.
+
+[Train and validation loss curves in the notebook](notebooks/validation.ipynb)
 
 ### Structure and project status
 
 - `AGENTS.md`: project development instructions.
-- `src/pcam_classifier/`: dataset file metadata and reusable download/extraction code.
-- `notebooks/pcam_metastasis_classifier.ipynb`: the only notebook, extended step by step.
+- `src/pcam_classifier/`: dataset metadata, download/extraction helpers, the PyTorch dataset reader, configurable CNN, training loop and independent experiments.
+- `notebooks/download_check.ipynb`: existing dataset preparation and integrity checks.
+- `notebooks/preprocess.ipynb`: preserved exploration and PyTorch data-loading preparation.
+- `notebooks/validation.ipynb`: candidate training on train data, validation comparison and provisional model/hyperparameter selection.
 - `data/`: local-data notes; `raw/` is ignored.
-- `ILERLEME.md`: currently empty; future version features will be recorded in Turkish.
+- [ILERLEME.md](ILERLEME.md): Turkish development log with completed stages, verified results, actual commits, development/release status, limitations and next goals.
 
-Add `data/processed/`, `models/` and `reports/figures/` when needed.
+Add `data/processed/` when needed. Learning-curve figures are saved under `reports/figures/`. Local CNN weights are stored in the ignored `models/weights/` directory.
 Data, weights and `.venv/` stay out of Git.
 No version is released. First planned milestone: `v0.1.0-beta.1`.
 Stable `v1.0.0` requires explicit user approval.
-GitHub repository: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier) (private).
+GitHub repository: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier).
 
 ### License
 
@@ -107,8 +156,8 @@ Artificial Intelligence and Data Engineering Student
 
 ### Amaç
 
-PCam ile lenf düğümü histopatoloji görüntü parçalarında metastatik dokuyu
-sınıflandırmayı öğreten bir projedir. Sonraki aşamalarda Python/PyTorch kullanılacak.
+Lenf düğümü histopatoloji görüntü parçalarında metastatik dokuyu
+PCam ve Python/PyTorch kullanarak sınıflandırmayı öğreten bir projedir.
 Yalnızca eğitim ve araştırma amaçlıdır; klinik kullanıma veya hasta tanısına uygun değildir.
 Tahmin birimi hasta değil, görüntü parçasıdır.
 
@@ -130,14 +179,14 @@ Dosyalar Git dışında `data/raw/train/`, `data/raw/validation/` ve `data/raw/t
 [Yerel veri notlarına](data/README.md) bakın.
 Dokuz görüntü, etiket ve metadata dosyasının toplam indirmesi yaklaşık 8,05 GB'tır;
 arşiv, açılmış veri ve çalışma payı için yaklaşık 20 GB boş alan planlayın.
-Tüm dosyalar 11 Aralık 2026 tarihinde indirildi, açıldı ve doğrulandı. Arşivlerle birlikte 15 yerel dosya yaklaşık 17,11 GB yer kaplıyor.
+Verinin tamlığı 31 Aralık 2026 tarihinde yeniden kontrol edildi. Eksik etiket dosyaları tamamlandı; tüm yayıncı checksum, gzip CRC ve açılmış içerik karşılaştırmaları geçti. Arşivlerle birlikte 15 yerel dosya yaklaşık 17,11 GB yer kaplıyor.
 
-### Kurulum ve notebook
+### Kurulum ve notebooklar
 
-Proje, yerel `.venv` içinde Python 3.14.0 kullanır. Sade notebook, indirme ve
+Proje, yerel `.venv` içinde Python 3.14.0 kullanır. Sade `download_check.ipynb` notebooku, indirme ve
 doğrulama için `src/pcam_classifier/download.py` içindeki yardımcıları çağırır. İndirme hücresi tüm resmî ayrımları ayrı klasörlere indirir, doğrulanmış dosyaları ve byte aralığı doğrulanmış tamamlanmış parçaları yeniden kullanır. Model ağırlığı indirilmez.
 `requirements.txt` doğrudan bağımlılıkları sabitler; tüm alt bağımlılıkları kapsayan
-bir kilit dosyası değildir. GPU kurulumu daha önce Windows üzerinde PyTorch `2.11.0+cu128`, CUDA 12.8 ve NVIDIA RTX 5060 Laptop GPU ile doğrulandı. Güncel notebook veri hazırlığı ve doğrulama için dört kısa kod hücresi içeriyor; dördü de başarıyla çalıştırıldı.
+bir kilit dosyası değildir. GPU kurulumu daha önce Windows üzerinde PyTorch `2.11.0+cu128`, CUDA 12.8 ve NVIDIA RTX 5060 Laptop GPU ile doğrulandı. İndirme notebooku veri hazırlığı, doğrulama ve eğitim görüntülerini gösterme için beş kısa kod hücresi içeriyor. İnceleme notebooku hazırlanmış eğitim dosyalarını bağımsız olarak okuyor; sınıf sayıları, dağılım grafiği ve her sınıftan dört örnek gösteriyor. Akışa PyTorch veri yükleme de eklendi; yedi kod hücresinin tamamı başarıyla çalıştırıldı.
 Aşağıdaki komutlar doğrulanan GPU kurulumunu yeniden oluşturur. Farklı donanım
 için [resmî PyTorch seçicisinden](https://pytorch.org/get-started/locally/) uygun
 derlemeyi seçin. Proje kökünden PowerShell ile:
@@ -153,8 +202,16 @@ python -m venv .venv
 İlk komut yalnızca `.venv` yoksa gerekir. `python` Windows Store kısayoluna
 gidiyorsa kurulu yorumlayıcının tam yolunu kullanın.
 Notebook otomatik paket kurulumu yapmaz.
-`notebooks/pcam_metastasis_classifier.ipynb` dosyasını proje kerneliyle açın.
+Veriyi hazırlamak veya yeniden kontrol etmek için `notebooks/download_check.ipynb` dosyasını proje kerneliyle çalıştırın.
+`notebooks/preprocess.ipynb` ile devam edin; bu notebook indirme yapmadan ve diğer notebooktaki değişkenlere ihtiyaç duymadan yerel eğitim dosyalarını okur.
+Model/hiperparametre seçimi için `notebooks/validation.ipynb` dosyasını çalıştırın. Adaylar yalnızca resmî train ayrımından öğrenir, validation kaybına göre sıralanır. İlk adaylar 16/32/64 kanallı CNN için 0.001 ve 0.0003 öğrenme hızları, ayrıca 8/16/32 kanallı küçük CNN için 0.001 öğrenme hızıdır. Hepsi Adam, BCEWithLogitsLoss, batch boyutu 64, seed 42 ve aynı ilk bir epoch bütçesini kullanır. Her aday sıfırdan başlar; eski başlangıç modeli ayrı korunur.
+
+`epoch_budget`, aday başına toplam hedef epoch sayısıdır. Yeniden çalıştırmak tamamlanan adayları atlar; bütçe artırılırsa yalnızca eksik epoch’lar eklenir. Her aday `models/weights/experiments/<name>/` altında `config.json`, `best.pt`, `best_last.pt` ve `best_history.json` dosyalarını tutar. Model veya hiperparametre değişirse yeni deney adı gerekir. Sıralı özet `models/weights/experiments/comparison.json` dosyasındadır. Checkpoint’ler optimizer ve rastgelelik durumları dahil son tamamlanan epoch’tan devam eder. Mevcut `num_workers=0` akışını kullanın; farklı donanımlar arasında birebir aynı sonuç garanti edilmez.
 Jupyter'ı kökten veya `notebooks/` içinden başlatın.
+`validation.ipynb` içinde önce importlar, ardından aynı hücrede ortak ayarlar ve `experiments` listesi bulunur; `configs`, `run_experiments` çağrısından hemen önce oluşturulur. Hücreleri aynı kernelde yukarıdan aşağı çalıştırın; kernel yeniden başlatıldıktan sonra Run All kullanın. Düzenlenen altı kod hücreli notebook, epoch eklenmeden ve ağırlıklar değiştirilmeden doğrulandı.
+`validation.ipynb` dosyasının son hücresi her adayın kayıtlı geçmişinin tamamını okur, train ve validation kayıplarını epoch’a göre çizer ve en düşük validation kaybına sahip epoch’u işaretler. Ayrıca `reports/figures/validation_learning_curves.png` dosyasını oluşturur. Eğitim yapmadan grafiği yeniden çizmek için import/ayar hücrelerini, ardından bu son grafik hücresini çalıştırın.
+
+Ayar hücresi `(device, epoch_budget)` çıktısını gösterir. Her deney kayıtlı/hedef epoch sayılarını ve ek eğitim mi yapılacağını yoksa tamamlanan sonuçların mı kullanılacağını bildirir. Hedef değişince ayar hücresi de yeniden çalıştırılmalı; yardımcı kod değiştiğinde kernel yeniden başlatılıp hücreler en baştan çalıştırılmalıdır.
 `src/` dosyaları değiştiğinde kerneli yeniden başlatıp hücreleri en baştan çalıştırın.
 İndirme hücresinden önce kütüphane hücresini çalıştırın.
 
@@ -176,23 +233,64 @@ Tamamlananlar: tüm resmî indirmeler, yayıncı checksum doğrulaması, gzip a�
 bütün görüntülerin okunabilirliği, ikili etiket ve metadata sayısı kontrolleri,
 kaynak lamların ayrım kontrolü.
 İndirme, yeniden deneme ve ayrıntılı doğrulama mantığı `src/pcam_classifier/download.py` içinde.
-Notebook yalnızca importlar, veri yolu, indirme çağrısı ve sonuç özetini içeriyor.
-Model eğitimi, kaydedilmiş ağırlık veya model değerlendirme metriği yok.
-Sonraki geliştirme aşaması eğitim verisini incelemek.
+`download_check.ipynb` indirme, doğrulama özeti ve ilk görsel incelemeyi korur. `preprocess.ipynb` incelemeye devam eder: 131.072 negatif ve 131.072 pozitif eğitim etiketi, sınıf dağılımı grafiği ve rastgelelik değeri 42 ile seçilen her sınıftan dört örnek. Görüntüler belleğe topluca yüklenmek yerine HDF5 dosyasının `x` dizisinden tek tek okunur. Başka örnekler için rastgelelik değerini değiştirebilirsin. İnceleme için validation ve test kullanılmaz.
+`src/pcam_classifier/model.py` içinde üç evrişim/ReLU/havuzlama bloğu ve görüntü başına tek logit üreten bir başlangıç CNN’i var. `src/pcam_classifier/training.py`, eğitim, validation ve en düşük validation kaybına sahip ağırlıkları kaydetme işlemlerini içerir. Önceki başlangıç denemesi `BCEWithLogitsLoss`, öğrenme hızı 0.001 olan Adam, batch boyutu 64, seed 42 ve tüm veride bir epoch kullandı. Test verisi açılmaz. İlk tam veri epoch’u 31 Aralık 2026 tarihinde NVIDIA RTX 5060 Laptop GPU üzerinde tamamlandı. İlk eğitim notebookunun altı kod hücresi de başarıyla çalıştı; notebookun toplam çalışması yaklaşık 132 saniye sürdü. Ağırlık dosyası `models/weights/baseline_cnn.pt`; ağırlıkların yeniden yüklenmesi doğrulandı.
+
+| İlk deneme, epoch 1 | Kayıp | Accuracy |
+| --- | ---: | ---: |
+| Train (262.144 görüntü) | 0.405969 | %81,93 |
+| Validation (32.768 görüntü) | 0.415234 | %81,88 |
+
+Eğitim accuracy’si ağırlıklar değişirken artırılmış batch’lerde ortalanır; validation epoch sonundaki modelle ölçülür. Bu tek başlangıç epoch’udur; son test değerlendirmesi veya klinik uygunluk kanıtı değildir.
+`src/pcam_classifier/dataset.py` artık `PCamDataset` sınıfını içerir: görüntüler gerektiğinde okunur, HWC sırasından CHW sırasına çevrilir ve [0, 1] aralığında float32 olur. Etiketler float32 türündedir. Yalnızca eğitim verisine rastgele 90° katlarında döndürme ve yatay çevirme uygulanır. Eğitim batch’leri sabit başlangıç değerli bir üreteçle karıştırılır; validation sırası korunur. İki yükleyici de Windows notebooku için batch boyutu 64 ve `num_workers=0` kullanır; mevcut önbellekli HDF5 dosya tutamaçlarıyla bu ayar korunmalıdır.
+
+Çalıştırılan eğitim batch’i `(64, 3, 96, 96)`, etiketler `(64,)` boyutundaydı. Piksel dönüşümü, uygun augmentation işlemleri, validation koruması, batch sırası, son eksik boyutlu batch ve sabit başlangıçla tekrarlanabilirlik yerel olarak kontrol edildi. Yeni bağımlılık gerekmedi.
+Checkpoint ve deney akışı sekiz regresyon testinden geçti: eğitime devam etme, en iyi modelin korunması, kayıt kesintileri, bağımsız deney dosyaları, eşit bütçe, bütçe artırma ve tamamlanan denemeleri yeniden kullanma. Kısa bir CUDA devam denemesi de geçti. Eski yalnızca ağırlık içeren başlangıç modeli özgün optimizer’ını geri getiremez; yeni bağımsız deneyler ilk epoch’tan itibaren tam eğitim durumunu kaydeder.
+
+Regresyon testleri `.\.venv\Scripts\python.exe -m unittest discover -s tests -v` ile çalıştırılır.
+Bütün adaylar artık aynı beş epoch bütçesine ulaştı. Sıradaki adım kayıtlı kayıp eğrilerini inceleyip kısa listedeki adayları ek validation metrikleri ve farklı seed tekrarlarıyla değerlendirmektir. Seçim geçicidir; test verisi son değerlendirmeye ayrılmış kalır.
+
+### İlk validation karşılaştırması
+
+Üç aday da 262.144 train görüntüsünde sıfırdan bir tam epoch eğitildi ve 32.768 validation görüntüsünde değerlendirildi. Batch boyutu 64 ve seed 42 ortaktı. İlk yedi kod hücreli validation notebooku yaklaşık 354 saniyede başarıyla çalıştı. Sıralama validation kaybına göre yapılır.
+
+| Aday | Kanallar | Öğrenme hızı | Validation kaybı | Validation accuracy |
+| --- | --- | ---: | ---: | ---: |
+| kanal16-hiz0_001 | 16/32/64 | 0.001 | 0.402880 | %82.44 |
+| kanal16-hiz0_0003 | 16/32/64 | 0.0003 | 0.433786 | %80.80 |
+| kanal8-hiz0_001 | 8/16/32 | 0.001 | 0.440958 | %80.02 |
+
+Geçici aday `kanal16-hiz0_001`; ağırlıkları `models/weights/experiments/kanal16-hiz0_001/best.pt` içinde. Tek epoch yakınsamayı veya nihai model seçimini göstermez. Düşük öğrenme hızları daha fazla epoch gerektirebilir. Test verisi kullanılmadı. Tamamlanmış deney bütçesini yeniden çalıştırmanın checkpoint dosyalarını koruduğu ve epoch eklemediği doğrulandı.
+
+### Beş epoch validation karşılaştırması
+
+Üç aday da mevcut optimizer ve rastgelelik durumlarıyla üçüncü epoch’tan beşinciye devam etti; seed 42, batch boyutu 64, model genişlikleri ve öğrenme hızları aynı kaldı. İlk üç epoch’un özgün geçmiş kayıtları korundu. Son kayıp eğrisi hücresi dahil yedi kod hücreli notebook yaklaşık 772 saniyede başarıyla çalıştı. Test verisi kullanılmadı.
+
+| Aday | En iyi epoch | En iyi validation kaybı | En iyi epoch accuracy | Epoch 5 validation kaybı |
+| --- | ---: | ---: | ---: | ---: |
+| kanal16-hiz0_0003 | 3 | 0.355901 | %84.20 | 0.361294 |
+| kanal16-hiz0_001 | 2 | 0.377769 | %83.76 | 0.386645 |
+| kanal8-hiz0_001 | 3 | 0.380343 | %83.16 | 0.437573 |
+
+Ek epoch’lar hiçbir adayın en düşük validation kaybını iyileştirmedi. Geçici seçim üçüncü epoch’taki `kanal16-hiz0_0003` olarak kaldı. Bu adayın beşinci epoch accuracy’si %84,28 olsa da 0.361294 kaybı üçüncü epoch’tan kötüydü; düşük kayıplı checkpoint korundu. Eğitim kaybı düşmeye devam ederken validation kaybı dalgalandı veya yükseldi; bu, genelleme farkına işaret eder ve yalnızca accuracy ile nihai seçim yapmayı haklı çıkarmaz. Son test değerlendirmesinden önce validation recall/F1/ROC-AUC ve hata örnekleri incelenmeli, tekrarlanabilirlik kontrol edilmelidir.
+
+[Notebooktaki train ve validation kayıp eğrileri](notebooks/validation.ipynb)
 
 ### Yapı ve proje durumu
 
 - `AGENTS.md`: proje geliştirme yönergeleri.
-- `src/pcam_classifier/`: veri dosyası bilgileri ve tekrar kullanılabilir indirme/arşiv açma kodu.
-- `notebooks/pcam_metastasis_classifier.ipynb`: adım adım genişletilecek tek notebook.
+- `src/pcam_classifier/`: veri bilgileri, indirme/arşiv açma yardımcıları, PyTorch veri okuyucusu, ayarlanabilir CNN, eğitim döngüsü ve bağımsız deneyler.
+- `notebooks/download_check.ipynb`: mevcut veri hazırlığı ve bütünlük kontrolleri.
+- `notebooks/preprocess.ipynb`: mevcut inceleme ve PyTorch veri yükleme hazırlığı.
+- `notebooks/validation.ipynb`: train üzerinde aday eğitimi, validation karşılaştırması ve geçici model/hiperparametre seçimi.
 - `data/`: yerel veri notları; `raw/` Git dışında.
-- `ILERLEME.md`: şu an boş; gelecekte sürümlere eklenen özellikler Türkçe kaydedilecek.
+- [ILERLEME.md](ILERLEME.md): tamamlanan aşamaları, doğrulanmış sonuçları, gerçek commitleri, geliştirme/sürüm durumunu, sınırlamaları ve sonraki hedefleri içeren Türkçe geliştirme günlüğü.
 
-`data/processed/`, `models/` ve `reports/figures/` ihtiyaç oluşunca eklenecek.
+`data/processed/` ihtiyaç oluşunca eklenecek. Kayıp eğrileri `reports/figures/` altında kaydedilir. Yerel CNN ağırlıkları Git dışında kalan `models/weights/` klasörüne kaydedilir.
 Veriler, ağırlıklar ve `.venv/` Git dışında tutulur.
 Henüz sürüm yayımlanmadı. İlk hedef: `v0.1.0-beta.1`.
 Kararlı `v1.0.0` için açık kullanıcı onayı gerekir.
-GitHub reposu: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier) (private, yalnızca yetkili hesaplar erişebilir).
+GitHub reposu: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier).
 
 ### Lisans
 
