@@ -9,7 +9,7 @@ import torch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from pcam_classifier.experiments import run_experiments
+from pcam_classifier.experiments import compare_settings, create_experiments, run_experiments
 
 
 class ExperimentTests(unittest.TestCase):
@@ -71,6 +71,47 @@ class ExperimentTests(unittest.TestCase):
         unequal = [self.configs[0], {**self.configs[1], "epochs": 2}]
         with self.assertRaisesRegex(ValueError, "same positive epoch budget"):
             run_experiments(unequal, self.data_dir, self.output, "cpu")
+
+    def test_weight_decay_changes_training_and_is_preserved_on_resume(self):
+        configs = [
+            {**self.configs[1], "name": "no_decay"},
+            {**self.configs[1], "name": "decay", "weight_decay": 0.01},
+        ]
+        run_experiments(configs, self.data_dir, self.output, "cpu")
+        states = [torch.load(self.output / config["name"] / "best_last.pt", weights_only=True) for config in configs]
+        self.assertEqual([state["optimizer_state"]["param_groups"][0]["weight_decay"] for state in states], [0.0, 0.01])
+        self.assertTrue(any(not torch.equal(states[0]["model_state"][key], states[1]["model_state"][key]) for key in states[0]["model_state"]))
+        run_experiments([{**config, "epochs": 2} for config in configs], self.data_dir, self.output, "cpu")
+        resumed = torch.load(self.output / "decay" / "best_last.pt", weights_only=True)
+        self.assertEqual(resumed["optimizer_state"]["param_groups"][0]["weight_decay"], 0.01)
+        self.assertEqual(resumed["epoch"], 2)
+        with self.assertRaisesRegex(ValueError, "new experiment name"):
+            run_experiments([{**configs[1], "weight_decay": 0.02, "epochs": 2}], self.data_dir, self.output, "cpu")
+
+    def test_generated_names_preserve_values_and_separate_seeds(self):
+        rows = create_experiments([0.0001, 0.001], [0.00001, 0.001])
+        self.assertEqual(len(rows), 8)
+        self.assertEqual(len({row["name"] for row in rows}), 8)
+        self.assertEqual(rows[0]["name"], "kanal32-hiz0_0001-ceza0_00001")
+        self.assertEqual(rows[1]["name"], "kanal32-hiz0_0001-ceza0_00001-tohum43")
+        self.assertEqual(rows[-1]["name"], "kanal32-hiz0_001-ceza0_001-tohum43")
+        self.assertEqual(rows[0]["weight_decay"], 0.00001)
+
+    def test_setting_selection_uses_paired_mean_instead_of_best_single_run(self):
+        rows = [
+            {"base_channels": 32, "learning_rate": rate, "weight_decay": 0.0001,
+             "seed": seed, "epochs": 5, "batch_size": 64, "valid_loss": loss, "valid_accuracy": 0.8}
+            for rate, seed, loss in ((0.0001, 42, 0.1), (0.0001, 43, 0.7), (0.001, 42, 0.3), (0.001, 43, 0.3))
+        ]
+        fixed = {"base_channels": 32, "weight_decay": 0.0001}
+        ranked = compare_settings(rows, "learning_rate", fixed)
+        self.assertEqual(ranked[0]["learning_rate"], 0.001)
+        self.assertAlmostEqual(ranked[0]["mean_valid_loss"], 0.3)
+        self.assertEqual(ranked[0]["std_valid_loss"], 0)
+        with self.assertRaisesRegex(ValueError, "requested seeds"):
+            compare_settings(rows[:-1], "learning_rate", fixed)
+        with self.assertRaisesRegex(ValueError, "epoch and batch budgets"):
+            compare_settings([{**row, "epochs": 6 if index == 0 else 5} for index, row in enumerate(rows)], "learning_rate", fixed)
 
 
 if __name__ == "__main__":

@@ -60,6 +60,24 @@ class EvaluationTests(unittest.TestCase):
             self.assertEqual((metrics["tn"], metrics["fn"]), (3, 2))
             self.assertAlmostEqual(metrics["loss"], np.log1p(np.exp(-1)) + 0.4)
 
+    def test_probability_threshold_changes_counts_without_changing_scores(self):
+        labels = np.array([0, 0, 1, 1])
+        probabilities = np.array([0.2, 0.4, 0.35, 0.8])
+        logits = np.log(probabilities / (1 - probabilities))
+        baseline = binary_metrics(labels, logits)
+        for threshold, counts in ((0.3, (1, 1, 0, 2)), (0.4, (1, 1, 1, 1)), (0.5, (2, 0, 1, 1))):
+            with self.subTest(threshold=threshold):
+                metrics = binary_metrics(labels, logits, threshold)
+                self.assertEqual(tuple(metrics[key] for key in ("tn", "fp", "fn", "tp")), counts)
+                self.assertEqual(metrics["threshold"], threshold)
+                for key in ("loss", "roc_auc", "pr_auc", "average_precision"):
+                    self.assertEqual(metrics[key], baseline[key])
+
+    def test_invalid_probability_thresholds_are_rejected(self):
+        for threshold in (0, 1, -0.1, 1.1, float("nan")):
+            with self.subTest(threshold=threshold), self.assertRaises(ValueError):
+                binary_metrics(np.array([0, 1]), np.array([-1.0, 1.0]), threshold)
+
 
 if __name__ == "__main__":
     unittest.main()

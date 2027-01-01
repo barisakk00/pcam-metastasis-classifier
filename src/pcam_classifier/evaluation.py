@@ -11,8 +11,10 @@ from .dataset import PCamDataset
 from .model import BaselineCNN
 
 
-def binary_metrics(labels, logits):
-    predictions = logits >= 0
+def binary_metrics(labels, logits, threshold=0.5):
+    if not 0 < threshold < 1:
+        raise ValueError("Threshold must be between 0 and 1")
+    predictions = logits >= np.log(threshold / (1 - threshold))
     tn, fp, fn, tp = confusion_matrix(labels, predictions, labels=[0, 1]).ravel()
     precision, recall, _ = precision_recall_curve(labels, logits)
     loss = torch.nn.functional.binary_cross_entropy_with_logits(
@@ -29,7 +31,7 @@ def binary_metrics(labels, logits):
         "pr_auc": float(auc(recall, precision)),
         "average_precision": float(average_precision_score(labels, logits)),
         "tn": int(tn), "fp": int(fp), "fn": int(fn), "tp": int(tp),
-        "threshold": 0.5,
+        "threshold": threshold,
     }
 
 

@@ -1,5 +1,6 @@
 from pathlib import Path
 import json
+from statistics import mean, stdev
 
 import torch
 from torch import nn
@@ -9,6 +10,44 @@ from tqdm import tqdm
 from .dataset import PCamDataset
 from .model import BaselineCNN
 from .training import load_checkpoint, train_model
+
+
+def create_experiments(learning_rates, weight_decays, seeds=(42, 43), base_channels=32):
+    experiments = []
+    for learning_rate in learning_rates:
+        rate_name = f"{learning_rate:.8f}".rstrip("0").rstrip(".").replace(".", "_")
+        for weight_decay in weight_decays:
+            decay_name = f"{weight_decay:.8f}".rstrip("0").rstrip(".").replace(".", "_")
+            for seed in seeds:
+                name = f"kanal{base_channels}-hiz{rate_name}-ceza{decay_name}"
+                if seed != 42:
+                    name += f"-tohum{seed}"
+                experiments.append({
+                    "name": name, "base_channels": base_channels,
+                    "learning_rate": learning_rate, "weight_decay": weight_decay, "seed": seed,
+                })
+    return experiments
+
+
+def compare_settings(results, parameter, fixed, seeds=(42, 43)):
+    groups = {}
+    for row in results:
+        if all(row.get(key, 0.0) == value for key, value in fixed.items()):
+            groups.setdefault(row.get(parameter, 0.0), []).append(row)
+    budgets = {(row["epochs"], row["batch_size"]) for runs in groups.values() for row in runs}
+    if len(budgets) != 1:
+        raise ValueError("Compare settings using the same epoch and batch budgets")
+    comparison = []
+    for value, runs in groups.items():
+        if sorted(row["seed"] for row in runs) != sorted(seeds):
+            raise ValueError("Each setting must contain exactly the requested seeds")
+        losses = [row["valid_loss"] for row in runs]
+        comparison.append({
+            **fixed, parameter: value, "seeds": sorted(seeds),
+            "mean_valid_loss": mean(losses), "std_valid_loss": stdev(losses),
+            "mean_valid_accuracy": mean(row["valid_accuracy"] for row in runs),
+        })
+    return sorted(comparison, key=lambda row: (row["mean_valid_loss"], row[parameter]))
 
 
 def run_experiments(configs, data_dir, output_dir, device):
@@ -41,7 +80,10 @@ def run_experiments(configs, data_dir, output_dir, device):
                     generator=torch.Generator().manual_seed(config["seed"]),
                 )
                 valid_loader = DataLoader(valid, batch_size=config["batch_size"], shuffle=False, num_workers=0)
-                optimizer = torch.optim.Adam(model.parameters(), lr=config["learning_rate"])
+                optimizer = torch.optim.Adam(
+                    model.parameters(), lr=config["learning_rate"],
+                    weight_decay=config.get("weight_decay", 0.0),
+                )
                 tqdm.write(f"{config['name']}: kayıtlı {completed}, hedef {config['epochs']}; {config['epochs'] - completed} ek epoch eğitilecek.")
                 train_model(
                     model, train_loader, valid_loader, nn.BCEWithLogitsLoss(), optimizer,
