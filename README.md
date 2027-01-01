@@ -123,10 +123,26 @@ The extra epochs did not improve any candidate's best validation loss. The provi
 
 [Train and validation loss curves in the notebook](notebooks/validation.ipynb)
 
+### Detailed validation metrics
+
+All three best-validation-loss checkpoints were evaluated on all 32,768 validation images with threshold 0.5 (logit 0). No weights or epoch counts changed. `evaluation.py` computes the metrics with `scikit-learn==1.10.0` (BSD-3-Clause); original project code remains MIT. The expanded 12-cell validation notebook executed successfully in about 30 seconds.
+
+| Candidate | Precision | Recall | Specificity | F1 | ROC-AUC | PR-AUC | AP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| kanal16-hiz0_0003 | 0.8815 | 0.7900 | 0.8940 | 0.8332 | 0.9298 | 0.9245 | 0.9245 |
+| kanal16-hiz0_001 | 0.8733 | 0.7895 | 0.8857 | 0.8293 | 0.9189 | 0.9174 | 0.9174 |
+| kanal8-hiz0_001 | 0.8405 | 0.8181 | 0.8450 | 0.8291 | 0.9162 | 0.9104 | 0.9104 |
+
+PR-AUC is the trapezoidal area under the precision-recall curve. AP is average precision and uses recall-weighted precision without trapezoidal interpolation; they are recorded separately ([scikit-learn definition](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html)). Ranking still uses validation loss. The leading model had TN=14,660, FP=1,739, FN=3,437 and TP=12,932. The smaller model missed fewer positives (FN=2,977) but produced more false positives (FP=2,542) at the same threshold. No new threshold or final model was selected.
+
+The notebook includes confusion matrices, ROC/PR curves and four high-confidence false negatives/false positives from the leading model. These deliberately selected errors are not representative random samples, and probabilities are rounded and uncalibrated. Learning curves remain in the final cell. Metrics are saved locally in the ignored `models/weights/experiments/validation_metrics.json`; generated plots go to `reports/figures/`. Test data was not opened.
+
+All 11 regression tests passed, including known metric values, score ties, no-positive predictions, sample order, partial batches and loading `best.pt` instead of the later checkpoint. This stage is recorded with the commit `feat: add validation metrics and error analysis`. The two proposed new channel/learning-rate candidates have not been trained yet.
+
 ### Structure and project status
 
 - `AGENTS.md`: project development instructions.
-- `src/pcam_classifier/`: dataset metadata, download/extraction helpers, the PyTorch dataset reader, configurable CNN, training loop and independent experiments.
+- `src/pcam_classifier/`: dataset metadata, download/extraction helpers, the PyTorch dataset reader, configurable CNN, training loop, independent experiments and validation metrics.
 - `notebooks/download_check.ipynb`: existing dataset preparation and integrity checks.
 - `notebooks/preprocess.ipynb`: preserved exploration and PyTorch data-loading preparation.
 - `notebooks/validation.ipynb`: candidate training on train data, validation comparison and provisional model/hyperparameter selection.
@@ -276,10 +292,26 @@ Ek epoch’lar hiçbir adayın en düşük validation kaybını iyileştirmedi. 
 
 [Notebooktaki train ve validation kayıp eğrileri](notebooks/validation.ipynb)
 
+### Ayrıntılı validation metrikleri
+
+Üç adayın en düşük validation kaybına sahip checkpoint’leri, 32.768 validation görüntüsünün tamamında 0,5 eşiğiyle (logit 0) değerlendirildi. Ağırlıklar ve epoch sayıları değişmedi. `evaluation.py`, metrikleri `scikit-learn==1.10.0` (BSD-3-Clause) ile hesaplıyor; özgün proje kodu MIT olarak kaldı. Genişletilen 12 kod hücreli validation notebooku yaklaşık 30 saniyede başarıyla çalıştı.
+
+| Aday | Precision | Recall | Specificity | F1 | ROC-AUC | PR-AUC | AP |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| kanal16-hiz0_0003 | 0.8815 | 0.7900 | 0.8940 | 0.8332 | 0.9298 | 0.9245 | 0.9245 |
+| kanal16-hiz0_001 | 0.8733 | 0.7895 | 0.8857 | 0.8293 | 0.9189 | 0.9174 | 0.9174 |
+| kanal8-hiz0_001 | 0.8405 | 0.8181 | 0.8450 | 0.8291 | 0.9162 | 0.9104 | 0.9104 |
+
+PR-AUC, precision-recall eğrisinin trapez alanıdır. AP, trapez interpolasyonu yerine recall artışlarıyla ağırlıklandırılmış precision ortalamasıdır; ayrı kaydedilirler ([scikit-learn tanımı](https://scikit-learn.org/stable/modules/generated/sklearn.metrics.average_precision_score.html)). Sıralama hâlâ validation kaybına göre yapılır. Öndeki modelde TN=14.660, FP=1.739, FN=3.437 ve TP=12.932 bulundu. Küçük model aynı eşikte daha az pozitif kaçırdı (FN=2.977), fakat daha fazla yanlış pozitif üretti (FP=2.542). Yeni eşik veya nihai model seçilmedi.
+
+Notebookta confusion matrix, ROC/PR eğrileri ve öndeki modelin emin göründüğü dört false negative/false positive örneği bulunur. Bilerek seçilen bu hatalar temsili rastgele örneklem değildir; olasılıklar yuvarlatılmıştır ve kalibre edilmemiştir. Kayıp eğrileri son hücrede kalır. Metrikler yerelde Git dışında tutulan `models/weights/experiments/validation_metrics.json` dosyasına, grafikler `reports/figures/` klasörüne kaydedilir. Test verisi açılmadı.
+
+Bilinen metrik değerleri, eşit skorlar, pozitif tahmin bulunmaması, örnek sırası, son kısmi batch ve son checkpoint yerine `best.pt` yükleme dahil 11 regresyon testi geçti. Bu aşama `feat: add validation metrics and error analysis` mesajlı commit kapsamında kaydedilir. Önerilen iki yeni kanal/öğrenme hızı adayı henüz eğitilmedi.
+
 ### Yapı ve proje durumu
 
 - `AGENTS.md`: proje geliştirme yönergeleri.
-- `src/pcam_classifier/`: veri bilgileri, indirme/arşiv açma yardımcıları, PyTorch veri okuyucusu, ayarlanabilir CNN, eğitim döngüsü ve bağımsız deneyler.
+- `src/pcam_classifier/`: veri bilgileri, indirme/arşiv açma yardımcıları, PyTorch veri okuyucusu, ayarlanabilir CNN, eğitim döngüsü, bağımsız deneyler ve validation metrikleri.
 - `notebooks/download_check.ipynb`: mevcut veri hazırlığı ve bütünlük kontrolleri.
 - `notebooks/preprocess.ipynb`: mevcut inceleme ve PyTorch veri yükleme hazırlığı.
 - `notebooks/validation.ipynb`: train üzerinde aday eğitimi, validation karşılaştırması ve geçici model/hiperparametre seçimi.

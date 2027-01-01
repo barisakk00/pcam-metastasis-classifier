@@ -36,3 +36,5 @@ Latest user instructions and these overrides take precedence over older instruct
 - User naming exception: experiment names use short ASCII Turkish parameter labels and numeric values (for example, `kanal16-hiz0_001`). Keep Python identifiers, module filenames and configuration keys in English.
 
 - Commit messages must summarize the complete staged change relative to the previous commit, not only the latest conversational task. Review the full diff and choose an English Conventional Commit subject that reflects its overall scope.
+
+- At the end of every development stage, recommend the next concrete step and explain it using the current results. Clearly distinguish completed work from suggested or not-yet-executed experiments.

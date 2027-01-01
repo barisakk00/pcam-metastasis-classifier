@@ -5,3 +5,4 @@ jupyterlab==4.6.7
 ipykernel==7.4.0
 torch==2.11.0
 tqdm==4.70.1
+scikit-learn==1.10.0

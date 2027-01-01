@@ -1,6 +1,6 @@
 # İlerleme Kaydı
 
-Son güncelleme: **31 Aralık 2026**
+Son güncelleme: **1 Ocak 2027**
 
 ## Sürüm ve geliştirme durumu
 
@@ -17,10 +17,11 @@ Son güncelleme: **31 Aralık 2026**
 | --- | --- | --- |
 | a6d319b | 2026-12-11 | fix: make PCam downloads resumable and verify splits |
 | bc98b8d | 2026-12-30 | docs: prepare project snapshot for private GitHub repository |
+| 009358e | 2026-12-31 | feat: add preprocessing, training and validation workflows |
 
 Repo: [pcam-metastasis-classifier](https://github.com/barisakk00/pcam-metastasis-classifier). İlk push private olarak yapıldı.
 
-İndirme altyapısı ve başlangıç dosyaları yukarıdaki commit geçmişindedir. Notebook ayrımları, veri yükleme, model eğitimi, devam kayıtları, karşılaştırmalı deneyler, grafikler, testler ve bu günlük **`feat: add preprocessing, training and validation workflows`** mesajlı, bu günlüğü içeren commit kapsamında kaydedilir. Bu kaydın gerçek kimliği Git geçmişinden görülebilir; önceki iki commitin parçası değildir. Sürüm veya tag yayını yapılmadı.
+İlk veri hazırlığı ve başlangıç dosyaları önceki commitlerde, ön işleme/eğitim/validation akışı `009358e` commit’inde kayıtlıdır. 1 Ocak 2027 tarihinde eklenen ayrıntılı validation metrikleri, hata analizi, yeni bağımlılık ve ilgili test/dokümantasyon değişiklikleri, bu kaydı içeren `feat: add validation metrics and error analysis` commit’i kapsamında kaydedilir. Sürüm veya tag yayını yapılmadı.
 
 ## Tamamlanan aşamalar
 
@@ -91,15 +92,29 @@ Dördüncü ve beşinci epoch’lar hiçbir adayın önceki en düşük validati
 
 ## Doğrulamalar
 
-- Son doğrulamalarda **8 regresyon testi** geçti: eğitime devam etme, optimizer/geçmiş korunması, en iyi checkpoint’in korunması, kayıt kesintisi, deneylerin ayrılması, eşit bütçe ve tamamlanmış denemelerin tekrar kullanılmasını kapsıyor.
+- Eğitim ve deney altyapısının önceki doğrulamalarında **8 regresyon testi** geçti: eğitime devam etme, optimizer/geçmiş korunması, en iyi checkpoint’in korunması, kayıt kesintisi, deneylerin ayrılması, eşit bütçe ve tamamlanmış denemelerin tekrar kullanılmasını kapsıyor.
 - Küçük geçici verilerle GPU’da yeni model ve optimizer oluşturularak devam etme kontrolü de geçti. Yazılım testleri gerçek PCam test ayrımını kullanmıyor.
 - İndirme, ön işleme ve güncel validation notebookları sırasıyla 5, 7 ve 7 kod hücresiyle hatasız çalıştı.
 - Son tam validation çalışmasında üç adayın da beş epoch’u tamamlandı; optimizer adım sayıları ve en iyi checkpoint’lerin geçmişle eşleşmesi doğrulandı.
 
+## 1 Ocak 2027 — Ayrıntılı validation değerlendirmesi
+
+Bu bölüm `feat: add validation metrics and error analysis` mesajlı commit’in kapsamını kaydeder; gerçek commit kimliği Git geçmişinden görülebilir.
+
+- `evaluation.py` ve `test_evaluation.py` eklendi; `scikit-learn==1.10.0` bağımlılığı sabitlendi.
+- Üç adayın `best.pt` dosyaları validation kümesinin tamamında, 0,5 eşiğiyle değerlendirildi. Eğitim yapılmadı; checkpoint baytları ve beş epoch’luk geçmişler değişmedi.
+- Precision, recall, specificity, F1, ROC-AUC, trapez PR-AUC, AP ve TN/FP/FN/TP sayıları hesaplandı. AP ile PR-AUC ayrı tanımlandı.
+- Notebooka metrik tablosu, confusion matrix, ROC/PR eğrileri ve öndeki adayın dört false negative/dört false positive örneği eklendi. Kayıp eğrisi hücresi sonda korundu; toplam 12 kod hücresi başarıyla çalıştı.
+- Öndeki aday `kanal16-hiz0_0003`: precision %88,15, recall %79,00, specificity %89,40, F1 0.833247, ROC-AUC 0.929836, PR-AUC 0.924488, AP 0.924497.
+- Bu adayın confusion matrix sayıları: TN=14.660, FP=1.739, FN=3.437, TP=12.932. Küçük adayın recall’ı %81,81; FN=2.977 iken FP=2.542. Bu fark, accuracy’nin tek başına model davranışını özetleyemediğini gösteriyor.
+- Son regresyon doğrulamasında toplam 11 test geçti. Testler gerçek PCam test ayrımını kullanmıyor.
+- Metrikler yerelde `models/weights/experiments/validation_metrics.json` dosyasına, grafikler `reports/figures/` klasörüne kaydedildi. Örnekler en emin görünen hatalardan seçildi; temsili rastgele örneklem değildir. Skorlar kalibre edilmiş güven değerleri değildir.
+- Test kümesi açılmadı; karar eşiği optimize edilmedi ve nihai model seçilmedi. İki yeni kanal/öğrenme hızı adayı henüz eğitilmedi.
+
 ## Sınırlamalar ve tamamlanmayan işler
 
 - Yalnızca seed 42 ile, iki CNN genişliği ve iki öğrenme hızı karşılaştırıldı; genel olarak en iyi model bulunduğu iddia edilmiyor.
-- Validation recall, precision, specificity, F1, ROC-AUC, PR-AUC ve confusion matrix analizi henüz tamamlanmadı; mevcut özet kayıp ve accuracy içeriyor.
+- Validation recall, precision, specificity, F1, ROC-AUC, PR-AUC, AP ve confusion matrix artık hesaplanıyor. Yanlış örnek görselleri eklendi; sistematik doku/lam düzeyinde hata incelemesi ve farklı seed değerlendirmesi henüz tamamlanmadı.
 - Karar eşiği henüz optimize edilmedi; accuracy hesabında logit 0, yani sigmoid olasılığı 0,5 eşiği kullanılıyor.
 - Checkpoint’ten devam etme epoch sınırında çalışıyor; yarıda kalan batch konumu kaydedilmiyor. Farklı donanım/yazılımda bit düzeyinde aynı sonuç garanti edilmiyor.
 - `num_workers=0` korunmalı; mevcut HDF5 tutamaçlarıyla paralel worker desteği doğrulanmadı.
@@ -108,7 +123,7 @@ Dördüncü ve beşinci epoch’lar hiçbir adayın önceki en düşük validati
 
 ## Sonraki hedefler
 
-1. Öne çıkan adaylarda validation metriklerini ve yanlış sınıflandırılmış örnekleri incelemek.
+1. Eklenen validation metriklerini ve yanlış sınıflandırılmış örnekleri incelemek; ardından `kanal8-hiz0_0003` ve `kanal32-hiz0_0003` gibi ayrı, eşit bütçeli adaylarla karşılaştırmayı genişletmek.
 2. Gerekirse düzenlileştirme gibi tek bir ayarı değiştiren, ayrı adlarla ve eşit bütçelerle yeni deneyler yapmak.
 3. Kısa listedeki modelleri farklı seed’lerle tekrar ederek sonuç kararlılığını değerlendirmek.
 4. Mimari, ön işleme, hiperparametreler ve karar eşiğini sabitledikten sonra test kümesinde son değerlendirmeyi yapmak.
